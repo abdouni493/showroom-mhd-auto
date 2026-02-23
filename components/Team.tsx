@@ -37,19 +37,33 @@ export const Team: React.FC<TeamProps> = ({ lang }) => {
     try {
       const payload = { ...data };
       delete payload.created_at;
-      
+      // Do not send or modify created_by from the client UI
+      delete payload.created_by;
+
+      // Normalize empty strings to NULL to avoid type errors (e.g. date columns)
+      Object.keys(payload).forEach((k) => {
+        const v: any = (payload as any)[k];
+        if (typeof v === 'string' && v.trim() === '') {
+          (payload as any)[k] = null;
+        }
+      });
+
+      // Ensure birthday is a valid date or null
+      if (payload.birthday) {
+        const d = new Date(payload.birthday as any);
+        if (Number.isNaN(d.getTime())) payload.birthday = null;
+      }
+
+      // Ensure numeric fields are numbers
+      if (payload.amount !== undefined && payload.amount !== null) {
+        payload.amount = Number(payload.amount) || 0;
+      }
       // Ensure role and type are in sync
       if (payload.role) {
         payload.type = payload.role.charAt(0).toUpperCase() + payload.role.slice(1);
       }
       if (payload.type) {
         payload.role = payload.type.toLowerCase();
-      }
-      
-      // Add created_by if it's a new worker
-      if (!data.id && !payload.created_by) {
-        const userName = localStorage.getItem('autolux_user_name') || 'admin';
-        payload.created_by = userName;
       }
       
       if (data.id) {
@@ -212,9 +226,7 @@ const WorkerCard = ({ worker, onAction, onDelete, onEdit, lang }: any) => {
           {worker.photo ? <img src={worker.photo} className="w-full h-full object-cover" /> : <span className="text-5xl">👨‍🔧</span>}
         </div>
         <h3 className="text-2xl font-black text-[#0f172a] text-center truncate w-full mb-2">{worker.fullname}</h3>
-        {worker.created_by && (
-          <p className="text-[10px] font-black text-slate-500 uppercase mb-2">👤 Créé par: {worker.created_by}</p>
-        )}
+        {/* created_by removed from UI - auditing handled server-side */}
         <div className={`px-5 py-2 rounded-full text-[9px] font-black uppercase tracking-widest flex items-center gap-2 ${getRoleColor(worker.role)}`}>
           <span className="text-lg">{getRoleEmoji(worker.role)}</span>
           {getRoleLabel(worker.role)}
