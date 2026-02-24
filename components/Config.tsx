@@ -30,21 +30,38 @@ export const Config: React.FC<ConfigProps> = ({ lang, onConfigUpdate }) => {
   }, []);
 
   const fetchConfig = async () => {
-    const { data } = await supabase.from('showroom_config').select('*').eq('id', 1).maybeSingle();
-    if (data) setShowroom(data);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch(`/api/db/showroom_config?id=1`, { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) {
+        const json = await res.json();
+        if (json) setShowroom(json);
+      }
+    } catch (err) {
+      console.error('fetchConfig error', err);
+    }
   };
 
   const fetchUserProfile = async () => {
     const { data: { user } } = await supabase.auth.getUser();
     if (user) {
-      const { data: prof } = await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle();
-      setProfile({
-        id: user.id,
-        email: user.email || '',
-        username: prof?.username || '',
-        role: prof?.role || 'admin',
-        password: ''
-      });
+      try {
+        const res = await fetch(`/api/db/profiles?id=${user.id}`, { headers: { Authorization: `Bearer ${user?.identities?.[0]?.id || ''}` } });
+        // fallback: use session token for auth verification
+        const profRes = await fetch(`/api/db/profiles?id=${user.id}`, { headers: { Authorization: `Bearer ${(await supabase.auth.getSession()).data.session?.access_token}` } });
+        const prof = profRes.ok ? await profRes.json() : null;
+        setProfile({
+          id: user.id,
+          email: user.email || '',
+          username: prof?.username || '',
+          role: prof?.role || 'admin',
+          password: ''
+        });
+      } catch (err) {
+        console.error('fetchUserProfile error', err);
+        setProfile({ id: user.id, email: user.email || '', username: '', role: 'admin', password: '' });
+      }
     }
   };
 
@@ -60,42 +77,31 @@ export const Config: React.FC<ConfigProps> = ({ lang, onConfigUpdate }) => {
   const saveShowroomConfig = async () => {
     setLoading(true);
     try {
-      // First try to update; check whether any rows were affected
-      const { data: updatedRows, error: updateError } = await supabase
-        .from('showroom_config')
-        .update({
-          name: showroom.name,
-          slogan: showroom.slogan,
-          address: showroom.address,
-          facebook: showroom.facebook,
-          instagram: showroom.instagram,
-          whatsapp: showroom.whatsapp,
-          logo_data: showroom.logo_data,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', 1)
-        .select();
-
-      // If update produced an error, throw
-      if (updateError) throw updateError;
-
-      // If update succeeded but didn't affect any rows, insert the row
-      if (!updatedRows || (Array.isArray(updatedRows) && updatedRows.length === 0)) {
-        const { error: insertError } = await supabase
-          .from('showroom_config')
-          .insert([{
-            id: 1,
-            name: showroom.name,
-            slogan: showroom.slogan,
-            address: showroom.address,
-            facebook: showroom.facebook,
-            instagram: showroom.instagram,
-            whatsapp: showroom.whatsapp,
-            logo_data: showroom.logo_data,
-            updated_at: new Date().toISOString()
-          }]);
-
-        if (insertError) throw insertError;
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      // Try update via PUT
+      const payload = {
+        id: 1,
+        name: showroom.name,
+        slogan: showroom.slogan,
+        address: showroom.address,
+        facebook: showroom.facebook,
+        instagram: showroom.instagram,
+        whatsapp: showroom.whatsapp,
+        logo_data: showroom.logo_data,
+        updated_at: new Date().toISOString()
+      };
+      const upd = await fetch(`/api/db/showroom_config`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(payload) });
+      if (upd.status === 200) {
+        // updated
+      } else if (upd.status === 404) {
+        // insert
+        const ins = await fetch(`/api/db/showroom_config`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ ...payload, id: 1 }) });
+        if (!ins.ok) throw new Error('Insert failed');
+      } else {
+        // other error
+        const txt = await upd.text();
+        throw new Error(txt || 'update failed');
       }
 
       console.log('✅ Configuration du showroom mise à jour !');
@@ -118,8 +124,10 @@ export const Config: React.FC<ConfigProps> = ({ lang, onConfigUpdate }) => {
       if (profile.email) {
         await supabase.auth.updateUser({ email: profile.email });
       }
-      // 2. Update Profile Table (Username)
-      await supabase.from('profiles').update({ username: profile.username }).eq('id', profile.id);
+      // 2. Update Profile Table (Username) via Neon API
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      await fetch('/api/db/profiles', { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ id: profile.id, username: profile.username }) });
       alert("Profil mis à jour avec succès !");
     } catch (err: any) {
       alert("Erreur profil: " + err.message);
@@ -129,21 +137,23 @@ export const Config: React.FC<ConfigProps> = ({ lang, onConfigUpdate }) => {
 
   const handleBackup = async () => {
     setLoading(true);
-    const tables = ['purchases', 'sales', 'suppliers', 'workers', 'expenses', 'inspections', 'showroom_config'];
-    const backupData: any = {};
-    
-    for (const table of tables) {
-      const { data } = await supabase.from(table).select('*');
-      backupData[table] = data;
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch('/api/db/backup', { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) throw new Error('backup failed');
+      const backupData = await res.json();
+      const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `autolux_backup_${new Date().toISOString().split('T')[0]}.json`;
+      a.click();
+    } catch (err) {
+      alert('Backup failed: ' + err);
+    } finally {
+      setLoading(false);
     }
-
-    const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `autolux_backup_${new Date().toISOString().split('T')[0]}.json`;
-    a.click();
-    setLoading(false);
   };
 
   const handleRestore = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -155,18 +165,14 @@ export const Config: React.FC<ConfigProps> = ({ lang, onConfigUpdate }) => {
     reader.onload = async (event) => {
       try {
         const data = JSON.parse(event.target?.result as string);
-        for (const [table, rows] of Object.entries(data)) {
-          // Suppression sécurisée (certaines tables peuvent échouer si RLS est strict)
-          await supabase.from(table).delete().neq('id', '0'); 
-          // Insertion massive
-          if (Array.isArray(rows) && rows.length > 0) {
-            await supabase.from(table).insert(rows);
-          }
-        }
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token;
+        const res = await fetch('/api/db/restore', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(data) });
+        if (!res.ok) throw new Error('restore failed');
         alert("Restauration terminée ! L'application va redémarrer.");
         window.location.reload();
       } catch (err) {
-        alert("Fichier de sauvegarde invalide.");
+        alert("Fichier de sauvegarde invalide or restore failed.");
       }
     };
     reader.readAsText(file);

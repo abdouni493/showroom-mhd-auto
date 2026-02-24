@@ -51,8 +51,18 @@ export const Dashboard: React.FC<DashboardProps> = ({ lang }) => {
       const { data: trans } = await supabase.from('worker_transactions').select('amount, type');
       const totalSalaries = trans?.filter(tr => tr.type === 'paiement').reduce((acc, curr) => acc + Number(curr.amount), 0) || 0;
 
-      const { data: suppliers } = await supabase.from('suppliers').select('id');
-      const { data: insp } = await supabase.from('inspections').select('id');
+         let suppliers: any[] = [];
+         try {
+            const { data: { session } } = await supabase.auth.getSession();
+            const token = session?.access_token;
+            const supRes = await fetch('/api/db/suppliers?limit=1000', { headers: { Authorization: `Bearer ${token}` } });
+            if (supRes.ok) suppliers = await supRes.json();
+            else console.error('fetch suppliers failed', await supRes.text());
+         } catch (e) {
+            console.error('fetch suppliers error', e);
+         }
+
+         const { data: insp } = await supabase.from('inspections').select('id');
 
       setStats({
         revenue: rev,

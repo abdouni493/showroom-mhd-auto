@@ -26,26 +26,32 @@ export const Login: React.FC<LoginProps> = ({ onLogin, lang, showroomLogo, showr
     setError(null);
 
     try {
-      const { data: workerData } = await supabase.from('workers').select('id, role, type, fullname, username').or(`username.eq."${identifier}",email.eq."${identifier}"`).eq('password', password).maybeSingle();
-      if (workerData) {
-        // Use role if available, otherwise fall back to type
-        const userRole = (workerData.role || workerData.type || 'worker').toLowerCase();
-        localStorage.setItem('autolux_role', userRole);
-        localStorage.setItem('autolux_user_name', workerData.fullname || workerData.username);
-        onLogin(userRole as Role);
-        return;
+      // First attempt: resolve identifier against Neon (workers/profiles)
+      const lookup = await fetch('/api/auth/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ identifier }) });
+      if (lookup.ok) {
+        const json = await lookup.json();
+        if (json.type === 'worker') {
+          const w = json.data;
+          // simple password check (matches existing app behavior)
+          if (w.password === password) {
+            const userRole = (w.role || w.type || 'worker').toLowerCase();
+            localStorage.setItem('autolux_role', userRole);
+            localStorage.setItem('autolux_user_name', w.fullname || w.username);
+            onLogin(userRole as Role);
+            return;
+          }
+        }
+        if (json.type === 'profile') {
+          // fall through to Supabase auth below using profile email
+          identifier = json.data.email || identifier;
+        }
       }
 
+      // Default: use Supabase Auth with email/password
       let loginEmail = identifier;
-      if (!identifier.includes('@')) {
-        const { data: profileLookup } = await supabase.from('profiles').select('email, username').eq('username', identifier).maybeSingle();
-        if (profileLookup?.email) loginEmail = profileLookup.email;
-        else throw new Error("Identifiants invalides.");
-      }
-
+      if (!identifier.includes('@')) throw new Error('Identifiants invalides.');
       const { data, error: authError } = await supabase.auth.signInWithPassword({ email: loginEmail, password: password });
-      if (authError) throw new Error("Identifiants invalides.");
-
+      if (authError) throw new Error('Identifiants invalides.');
       if (data.user) {
         const { data: profileData } = await supabase.from('profiles').select('role, username').eq('id', data.user.id).maybeSingle();
         const role = (profileData?.role as Role) || 'admin';

@@ -23,19 +23,20 @@ export const Suppliers: React.FC<SuppliersProps> = ({ lang }) => {
   useEffect(() => {
     fetchSuppliers();
   }, []);
-
   const fetchSuppliers = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('suppliers')
-        .select('*')
-        .order('created_at', { ascending: false });
-      
-      if (error) throw error;
-      setSuppliers(data || []);
-    } catch (err: any) {
-      console.error('Database Error:', err);
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch('/api/db/suppliers?limit=500', { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) {
+        const rows = await res.json();
+        setSuppliers(rows || []);
+      } else {
+        console.error('fetchSuppliers failed', await res.text());
+      }
+    } catch (err) {
+      console.error('fetchSuppliers error', err);
     } finally {
       setLoading(false);
     }
@@ -62,11 +63,25 @@ export const Suppliers: React.FC<SuppliersProps> = ({ lang }) => {
         photo: data.photo || null
       };
 
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+
       if (editingSupplier) {
-        await supabase.from('suppliers').update(dbData).eq('id', editingSupplier.id);
+        const res = await fetch(`/api/db/suppliers?id=${editingSupplier.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ ...dbData, id: editingSupplier.id })
+        });
+        if (!res.ok) throw new Error(await res.text());
       } else {
-        await supabase.from('suppliers').insert([dbData]);
+        const res = await fetch('/api/db/suppliers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify(dbData)
+        });
+        if (!res.ok) throw new Error(await res.text());
       }
+
       await fetchSuppliers();
       setIsFormOpen(false);
     } catch (err: any) {
@@ -155,7 +170,19 @@ export const Suppliers: React.FC<SuppliersProps> = ({ lang }) => {
                  <span>✏️</span> MODIFIER
                </button>
                <button 
-                 onClick={async () => { if(confirm(t.suppliers.confirmDelete)) { await supabase.from('suppliers').delete().eq('id', s.id); fetchSuppliers(); } }}
+                 onClick={async () => { 
+                   if(!confirm(t.suppliers.confirmDelete)) return;
+                   try {
+                     const { data: { session } } = await supabase.auth.getSession();
+                     const token = session?.access_token;
+                     const res = await fetch(`/api/db/suppliers?id=${s.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+                     if (!res.ok) throw new Error(await res.text());
+                     await fetchSuppliers();
+                   } catch (err) {
+                     console.error('Delete supplier failed', err);
+                     alert('Erreur lors de la suppression du fournisseur. Voir console.');
+                   }
+                 }}
                  className="h-14 w-14 rounded-full bg-[#fef2f2] flex items-center justify-center text-slate-400 hover:bg-red-500 hover:text-white transition-all shadow-sm"
                >
                  <span className="text-xl">🗑️</span>

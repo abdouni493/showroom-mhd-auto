@@ -39,8 +39,21 @@ const App: React.FC = () => {
   }, [lang]);
 
   const fetchGlobalConfig = async () => {
-    const { data } = await supabase.from('showroom_config').select('*').eq('id', 1).maybeSingle();
-    if (data) setShowroomConfig(data);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch(`/api/db/showroom_config?id=1`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data) setShowroomConfig(data);
+      } else {
+        console.error('Failed to fetch showroom_config', await res.text());
+      }
+    } catch (err) {
+      console.error('fetchGlobalConfig error', err);
+    }
   };
 
   useEffect(() => {

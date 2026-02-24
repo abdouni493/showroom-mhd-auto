@@ -23,9 +23,15 @@ export const Team: React.FC<TeamProps> = ({ lang }) => {
   const fetchWorkers = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase.from('workers').select('*').order('created_at', { ascending: false });
-      if (error) throw error;
-      setWorkers(data || []);
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch('/api/db/workers?limit=1000', { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) {
+        const rows = await res.json();
+        setWorkers(rows || []);
+      } else {
+        console.error('fetchWorkers failed', await res.text());
+      }
     } catch (err) {
       console.error("Fetch Workers Error:", err);
     } finally {
@@ -66,14 +72,25 @@ export const Team: React.FC<TeamProps> = ({ lang }) => {
         payload.role = payload.type.toLowerCase();
       }
       
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+
       if (data.id) {
-        const { error } = await supabase.from('workers').update(payload).eq('id', data.id);
-        if (error) throw error;
+        const res = await fetch(`/api/db/workers?id=${data.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ ...payload, id: data.id })
+        });
+        if (!res.ok) throw new Error(await res.text());
       } else {
-        const { error } = await supabase.from('workers').insert([payload]);
-        if (error) throw error;
+        const res = await fetch('/api/db/workers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error(await res.text());
       }
-      fetchWorkers();
+      await fetchWorkers();
       setActiveModal(null);
     } catch (err: any) {
       alert(`Erreur base de données : ${err.message}`);
@@ -83,16 +100,17 @@ export const Team: React.FC<TeamProps> = ({ lang }) => {
   const handleRecordTransaction = async (type: string, amount: number, date: string) => {
     if (!selectedWorker) return;
     try {
-      const { error } = await supabase.from('worker_transactions').insert([{
-        worker_id: selectedWorker.id,
-        type: type.toLowerCase(),
-        amount: Number(amount),
-        date: date
-      }]);
-      if (error) throw error;
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch('/api/db/worker_transactions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ worker_id: selectedWorker.id, type: type.toLowerCase(), amount: Number(amount), date })
+      });
+      if (!res.ok) throw new Error(await res.text());
       setActiveModal(null);
       alert("Enregistré avec succès.");
-      fetchWorkers();
+      await fetchWorkers();
     } catch (err: any) {
       alert(`Erreur transaction : ${err.message}`);
     }
@@ -130,9 +148,16 @@ export const Team: React.FC<TeamProps> = ({ lang }) => {
               setActiveModal(type);
             }}
             onDelete={async () => {
-                if (window.confirm(t.suppliers.confirmDelete)) {
-                    await supabase.from('workers').delete().eq('id', w.id);
-                    fetchWorkers();
+                if (!window.confirm(t.suppliers.confirmDelete)) return;
+                try {
+                  const { data: { session } } = await supabase.auth.getSession();
+                  const token = session?.access_token;
+                  const res = await fetch(`/api/db/workers?id=${w.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+                  if (!res.ok) throw new Error(await res.text());
+                  await fetchWorkers();
+                } catch (err) {
+                  console.error('Delete worker failed', err);
+                  alert('Erreur suppression collaborateur. Voir console.');
                 }
             }}
             onEdit={() => {
@@ -398,12 +423,15 @@ const PaymentModal = ({ worker, onClose, onConfirm }: any) => {
   useEffect(() => {
     const fetchStats = async () => {
       setLoadingStats(true);
-      const { data } = await supabase.from('worker_transactions')
-        .select('*')
-        .eq('worker_id', worker.id)
-        .order('created_at', { ascending: false });
-      
-      if (data) {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token;
+        const res = await fetch(`/api/db/worker_transactions?worker_id=${worker.id}`, { headers: { Authorization: `Bearer ${token}` } });
+        let data: any[] = [];
+        if (res.ok) data = await res.json();
+        else console.error('fetchStats failed', await res.text());
+
+        if (data) {
         // Trouver le dernier paiement pour resetter les compteurs visuels
         const lastPayment = data.find(d => d.type.toLowerCase() === 'paiement');
         const lastPaymentTime = lastPayment ? new Date(lastPayment.created_at).getTime() : 0;
@@ -421,6 +449,9 @@ const PaymentModal = ({ worker, onClose, onConfirm }: any) => {
 
         setAdvances(advSum);
         setAbsences(absSum);
+      }
+      } catch (e) {
+        console.error('fetchStats error', e);
       }
       setLoadingStats(false);
     };
@@ -499,11 +530,19 @@ const HistoryModal = ({ worker, onClose }: any) => {
 
   useEffect(() => {
     const fetchHistory = async () => {
-      const { data } = await supabase.from('worker_transactions')
-        .select('*')
-        .eq('worker_id', worker.id)
-        .order('created_at', { ascending: false });
-      setHistory(data || []);
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token;
+        const res = await fetch(`/api/db/worker_transactions?worker_id=${worker.id}`, { headers: { Authorization: `Bearer ${token}` } });
+        if (res.ok) {
+          const rows = await res.json();
+          setHistory(rows || []);
+        } else {
+          console.error('fetchHistory failed', await res.text());
+        }
+      } catch (e) {
+        console.error('fetchHistory error', e);
+      }
       setLoading(false);
     };
     fetchHistory();

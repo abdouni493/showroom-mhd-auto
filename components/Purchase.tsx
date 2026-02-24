@@ -225,17 +225,21 @@ export const Purchase: React.FC<PurchaseProps> = ({ lang, initialEditRecord, onC
       console.log('✅ Has equipment items?', Object.keys(dbData.equipment_checklist).length > 0);
       console.log('✅ Has comfort items?', Object.keys(dbData.comfort_checklist).length > 0);
 
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
       if (editingRecord) {
-        const { error } = await supabase.from('purchases').update(dbData).eq('id', editingRecord.id);
-        if (error) {
-          console.error('Update error:', error);
-          throw error;
+        const resp = await fetch('/api/db/purchases', { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ id: editingRecord.id, ...dbData }) });
+        if (!resp.ok) {
+          const txt = await resp.text();
+          console.error('Update error:', txt);
+          throw new Error(txt || 'update failed');
         }
       } else {
-        const { error } = await supabase.from('purchases').insert([dbData]);
-        if (error) {
-          console.error('Insert error:', error);
-          throw error;
+        const resp = await fetch('/api/db/purchases', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(dbData) });
+        if (!resp.ok) {
+          const txt = await resp.text();
+          console.error('Insert error:', txt);
+          throw new Error(txt || 'insert failed');
         }
       }
       await fetchPurchases();
@@ -328,7 +332,19 @@ export const Purchase: React.FC<PurchaseProps> = ({ lang, initialEditRecord, onC
                    ✏️ Modifier
                  </button>
                  <button 
-                   onClick={async () => { if(confirm(t.purchase.confirmDelete)) { await supabase.from('purchases').delete().eq('id', p.id); fetchPurchases(); } }} 
+                   onClick={async () => { 
+                     if (!confirm(t.purchase.confirmDelete)) return;
+                     try {
+                       const { data: { session } } = await supabase.auth.getSession();
+                       const token = session?.access_token;
+                       const resp = await fetch(`/api/db/purchases?id=${encodeURIComponent(p.id)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+                       if (!resp.ok) throw new Error('delete failed');
+                       await fetchPurchases();
+                     } catch (err) {
+                       console.error('Delete error', err);
+                       alert('Erreur suppression');
+                     }
+                   }} 
                    className="h-14 w-14 rounded-full bg-red-50 text-red-500 flex items-center justify-center hover:bg-red-500 hover:text-white transition-all shadow-sm"
                  >
                    🗑️
@@ -473,10 +489,39 @@ const PurchaseForm: React.FC<{ lang: Language; onClose: () => void; onSubmit: (d
 
   useEffect(() => {
     const fetchSuppliers = async () => {
-      const { data } = await supabase.from('suppliers').select('id, name');
-      setSuppliers(data || []);
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token;
+        const res = await fetch('/api/db/suppliers?limit=500', { headers: { Authorization: `Bearer ${token}` } });
+        if (res.ok) {
+          const rows = await res.json();
+          setSuppliers(rows || []);
+        } else {
+          console.error('fetchSuppliers failed', await res.text());
+        }
+      } catch (err) {
+        console.error('fetchSuppliers error', err);
+      }
     };
     fetchSuppliers();
+  }, []);
+
+  useEffect(() => {
+    const fetchShowroomConfig = async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token;
+        const res = await fetch('/api/db/showroom_config?id=1', { headers: { Authorization: `Bearer ${token}` } });
+        if (res.ok) {
+          const cfg = await res.json();
+          // Optionally use showroom config in this component
+          // e.g., set some state if needed
+        }
+      } catch (err) {
+        console.error('fetchShowroomConfig error', err);
+      }
+    };
+    fetchShowroomConfig();
   }, []);
 
   // Load inspection templates on component mount if form is empty

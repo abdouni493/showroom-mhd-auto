@@ -29,25 +29,38 @@ export const Showroom: React.FC<ShowroomProps> = ({ lang, onNavigateToPurchase, 
 
   const fetchInventory = async () => {
     setLoading(true);
-    const { data, error } = await supabase.from('purchases').select('*').order('created_at', { ascending: false });
-    if (error) console.error(error);
-    else setInventory(data || []);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch('/api/db/purchases?limit=500', { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) {
+        const rows = await res.json();
+        setInventory(rows || []);
+      } else {
+        console.error('fetchInventory failed', await res.text());
+      }
+    } catch (err) {
+      console.error('fetchInventory error', err);
+    }
     setLoading(false);
   };
 
   const fetchSaleDetails = async (carId: string) => {
     setSaleLoading(true);
-    const { data, error } = await supabase
-      .from('sales')
-      .select('*')
-      .eq('car_id', carId)
-      .single();
-    
-    if (error) {
-      console.error(error);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch(`/api/db/sales?car_id=${encodeURIComponent(carId)}&limit=1`, { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) {
+        const rows = await res.json();
+        setSaleDetails((rows && rows[0]) || null);
+      } else {
+        console.error('fetchSaleDetails failed', await res.text());
+        setSaleDetails(null);
+      }
+    } catch (err) {
+      console.error('fetchSaleDetails error', err);
       setSaleDetails(null);
-    } else {
-      setSaleDetails(data as SaleWithDetails);
     }
     setSaleLoading(false);
   };
