@@ -418,8 +418,8 @@ export const POS: React.FC<POSProps> = ({ lang, userName }) => {
         fetch('/api/db/profiles?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : [])
       ]);
 
-      const purchasesMap = new Map((purchases || []).map((p: any) => [p.id, p]));
-      const profilesMap = new Map((profiles || []).map((p: any) => [p.id, p]));
+      const purchasesMap: Map<any, any> = new Map((purchases || []).map((p: any) => [p.id, p]));
+      const profilesMap: Map<any, any> = new Map((profiles || []).map((p: any) => [p.id, p]));
 
       const salesWithCars = (sales || []).map((s: any) => ({
         ...s,
