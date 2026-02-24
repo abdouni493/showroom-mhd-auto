@@ -30,73 +30,57 @@ export const Dashboard: React.FC<DashboardProps> = ({ lang }) => {
 
   const fetchDashboardData = async () => {
     setLoading(true);
-    try {
-      const { data: sales } = await supabase.from('sales').select('total_price, amount_paid, balance, car_id, created_at, first_name, last_name');
-      const { data: purchases } = await supabase.from('purchases').select('*');
-      
-      let rev = 0, debt = 0, gain = 0;
-      sales?.forEach(s => {
-        rev += Number(s.total_price || 0);
-        debt += Number(s.balance || 0);
-        const original = purchases?.find(p => p.id === s.car_id);
-        if (original) gain += (Number(s.total_price) - Number(original.totalCost));
-      });
+      try {
+         const { data: { session } } = await supabase.auth.getSession();
+         const token = session?.access_token;
 
-      const inStock = purchases?.filter(p => !p.is_sold) || [];
-      const stockVal = inStock.reduce((acc, curr) => acc + (Number(curr.sellingPrice) || 0), 0);
+         const [sales, purchases, exp, trans, insp, suppliers] = await Promise.all([
+            fetch('/api/db/sales?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : []),
+            fetch('/api/db/purchases?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : []),
+            fetch('/api/db/expenses?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : []),
+            fetch('/api/db/worker_transactions?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : []),
+            fetch('/api/db/inspections?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : []),
+            fetch('/api/db/suppliers?limit=1000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : [])
+         ]);
 
-      const { data: exp } = await supabase.from('expenses').select('cost');
-      const totalExp = exp?.reduce((acc, curr) => acc + Number(curr.cost), 0) || 0;
+         let rev = 0, debt = 0, gain = 0;
+         (sales || []).forEach((s: any) => {
+            rev += Number(s.total_price || 0);
+            debt += Number(s.balance || 0);
+            const original = (purchases || []).find((p: any) => p.id === s.car_id);
+            if (original) gain += (Number(s.total_price) - Number(original.totalCost || original.total_cost || 0));
+         });
 
-      const { data: trans } = await supabase.from('worker_transactions').select('amount, type');
-      const totalSalaries = trans?.filter(tr => tr.type === 'paiement').reduce((acc, curr) => acc + Number(curr.amount), 0) || 0;
+         const inStock = (purchases || []).filter((p: any) => !p.is_sold) || [];
+         const stockVal = inStock.reduce((acc: number, curr: any) => acc + (Number(curr.sellingPrice || curr.selling_price) || 0), 0);
 
-         let suppliers: any[] = [];
-         try {
-            const { data: { session } } = await supabase.auth.getSession();
-            const token = session?.access_token;
-            const supRes = await fetch('/api/db/suppliers?limit=1000', { headers: { Authorization: `Bearer ${token}` } });
-            if (supRes.ok) suppliers = await supRes.json();
-            else console.error('fetch suppliers failed', await supRes.text());
-         } catch (e) {
-            console.error('fetch suppliers error', e);
-         }
+         const totalExp = (exp || []).reduce((acc: number, curr: any) => acc + Number(curr.cost || 0), 0) || 0;
+         const totalSalaries = (trans || []).filter((tr: any) => tr.type === 'paiement').reduce((acc: number, curr: any) => acc + Number(curr.amount || 0), 0) || 0;
 
-         const { data: insp } = await supabase.from('inspections').select('id');
+         setStats({
+            revenue: rev,
+            profit: gain,
+            stockValue: stockVal,
+            debt: debt,
+            expenses: totalExp,
+            teamCost: totalSalaries,
+            carsInStock: inStock.length,
+            partners: (suppliers || []).length || 0,
+            inspections: (insp || []).length || 0
+         });
 
-      setStats({
-        revenue: rev,
-        profit: gain,
-        stockValue: stockVal,
-        debt: debt,
-        expenses: totalExp,
-        teamCost: totalSalaries,
-        carsInStock: inStock.length,
-        partners: suppliers?.length || 0,
-        inspections: insp?.length || 0
-      });
+         const activities = [
+            ...(sales || []).map((s: any) => ({ type: 'Vente', val: s.total_price, date: s.created_at, label: `${s.first_name} ${s.last_name}` })),
+            ...(purchases || []).slice(0, 5).map((p: any) => ({ type: 'Achat', val: p.totalCost || p.total_cost, date: p.dateAdded || p.created_at, label: `${p.make} ${p.model}` }))
+         ].sort((a: any,b: any) => new Date(b.date).getTime() - new Date(a.date).getTime()).slice(0, 5);
 
-      const activities = [
-        ...(sales || []).map(s => ({ type: 'Vente', val: s.total_price, date: s.created_at, label: `${s.first_name} ${s.last_name}` })),
-        ...(purchases || []).slice(0, 5).map(p => ({ type: 'Achat', val: p.totalCost, date: p.dateAdded, label: `${p.make} ${p.model}` }))
-      ].sort((a,b) => new Date(b.date).getTime() - new Date(a.date).getTime()).slice(0, 5);
-      
-      setRecentActivity(activities);
-
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
+         setRecentActivity(activities);
+      } catch (err) {
+         console.error(err);
+      } finally {
+         setLoading(false);
+      }
   };
-
-  if (loading) return (
-    <div className="flex flex-col items-center justify-center py-40 animate-pulse">
-       <div className="h-20 w-20 border-4 border-slate-100 border-t-blue-600 rounded-full animate-spin"></div>
-       <p className="mt-8 font-black text-slate-400 uppercase tracking-[0.4em] text-[10px]">Analyse du Showroom...</p>
-    </div>
-  );
-
   const netBilan = stats.profit - stats.expenses - stats.teamCost;
   const profitMargin = stats.revenue > 0 ? (stats.profit / stats.revenue) * 100 : 0;
 

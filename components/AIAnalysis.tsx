@@ -21,13 +21,15 @@ export const AIAnalysis: React.FC<AIAnalysisProps> = ({ lang }) => {
     setStatus('Collecte des données réelles...');
 
     try {
-      // 1. Fetch all real data for context
+      // 1. Fetch all real data for context via Neon API
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
       const [salesRes, purchasesRes, expensesRes, workersRes, transRes] = await Promise.all([
-        supabase.from('sales').select('*'),
-        supabase.from('purchases').select('*'),
-        supabase.from('expenses').select('*'),
-        supabase.from('workers').select('*'),
-        supabase.from('worker_transactions').select('*')
+        fetch('/api/db/sales?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : []),
+        fetch('/api/db/purchases?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : []),
+        fetch('/api/db/expenses?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : []),
+        fetch('/api/db/workers?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : []),
+        fetch('/api/db/worker_transactions?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : [])
       ]);
 
       setStatus('Analyse des flux financiers...');

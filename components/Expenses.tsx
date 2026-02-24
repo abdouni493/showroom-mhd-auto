@@ -49,24 +49,42 @@ export const Expenses: React.FC<ExpensesProps> = ({ lang, userName }) => {
 
   const fetchExpenses = async () => {
     setLoading(true);
-    const { data, error } = await supabase.from('expenses').select('*').order('date', { ascending: false });
-    if (error) console.error(error);
-    else setExpenses(data || []);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch('/api/db/expenses?limit=1000', { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) setExpenses(await res.json());
+      else console.error('fetchExpenses failed', await res.text());
+    } catch (e) {
+      console.error(e);
+    }
     setLoading(false);
   };
 
   const fetchVehicleExpenses = async () => {
     setLoading(true);
-    const { data, error } = await supabase.from('vehicle_expenses').select('*').order('date', { ascending: false });
-    if (error) console.error(error);
-    else setVehicleExpenses(data || []);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch('/api/db/vehicle_expenses?limit=1000', { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) setVehicleExpenses(await res.json());
+      else console.error('fetchVehicleExpenses failed', await res.text());
+    } catch (e) {
+      console.error(e);
+    }
     setLoading(false);
   };
 
   const fetchVehicles = async () => {
-    const { data, error } = await supabase.from('purchases').select('*').order('dateAdded', { ascending: false });
-    if (error) console.error(error);
-    else setVehicles((data || []) as PurchaseRecord[]);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch('/api/db/purchases?limit=1000', { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) setVehicles(await res.json());
+      else console.error('fetchVehicles failed', await res.text());
+    } catch (e) {
+      console.error(e);
+    }
   };
 
   const vehiclesById = vehicles.reduce((acc: Record<string, PurchaseRecord>, v) => {
@@ -76,15 +94,29 @@ export const Expenses: React.FC<ExpensesProps> = ({ lang, userName }) => {
 
   const handleDelete = async (id: string) => {
     if (window.confirm(t.suppliers.confirmDelete)) {
-      await supabase.from('expenses').delete().eq('id', id);
-      fetchExpenses();
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token;
+        const res = await fetch(`/api/db/expenses?id=${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+        if (!res.ok) throw new Error(await res.text());
+        await fetchExpenses();
+      } catch (e) {
+        console.error('delete expense failed', e);
+      }
     }
   };
 
   const handleDeleteVehicleExpense = async (id: string) => {
     if (window.confirm(t.suppliers.confirmDelete)) {
-      await supabase.from('vehicle_expenses').delete().eq('id', id);
-      fetchVehicleExpenses();
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token;
+        const res = await fetch(`/api/db/vehicle_expenses?id=${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+        if (!res.ok) throw new Error(await res.text());
+        await fetchVehicleExpenses();
+      } catch (e) {
+        console.error('delete vehicle expense failed', e);
+      }
     }
   };
 
@@ -94,12 +126,20 @@ export const Expenses: React.FC<ExpensesProps> = ({ lang, userName }) => {
       ...data,
       created_by: data.created_by || getCreatedByValue()
     };
-    if (editingExpense) {
-      await supabase.from('expenses').update(dataWithCreatedBy).eq('id', editingExpense.id);
-    } else {
-      await supabase.from('expenses').insert([dataWithCreatedBy]);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (editingExpense) {
+        const res = await fetch(`/api/db/expenses?id=${editingExpense.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ ...dataWithCreatedBy, id: editingExpense.id }) });
+        if (!res.ok) throw new Error(await res.text());
+      } else {
+        const res = await fetch('/api/db/expenses', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(dataWithCreatedBy) });
+        if (!res.ok) throw new Error(await res.text());
+      }
+      await fetchExpenses();
+    } catch (e) {
+      console.error('submit expense failed', e);
     }
-    fetchExpenses();
     setIsFormOpen(false);
     setEditingExpense(null);
   };
@@ -110,12 +150,20 @@ export const Expenses: React.FC<ExpensesProps> = ({ lang, userName }) => {
       ...data,
       created_by: data.created_by || getCreatedByValue()
     };
-    if (editingVehicleExpense) {
-      await supabase.from('vehicle_expenses').update(dataWithCreatedBy).eq('id', editingVehicleExpense.id);
-    } else {
-      await supabase.from('vehicle_expenses').insert([dataWithCreatedBy]);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (editingVehicleExpense) {
+        const res = await fetch(`/api/db/vehicle_expenses?id=${editingVehicleExpense.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ ...dataWithCreatedBy, id: editingVehicleExpense.id }) });
+        if (!res.ok) throw new Error(await res.text());
+      } else {
+        const res = await fetch('/api/db/vehicle_expenses', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(dataWithCreatedBy) });
+        if (!res.ok) throw new Error(await res.text());
+      }
+      await fetchVehicleExpenses();
+    } catch (e) {
+      console.error('submit vehicle expense failed', e);
     }
-    fetchVehicleExpenses();
     setIsVehicleFormOpen(false);
     setEditingVehicleExpense(null);
   };

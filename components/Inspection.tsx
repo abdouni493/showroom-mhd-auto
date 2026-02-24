@@ -72,20 +72,22 @@ export const Inspection: React.FC<InspectionProps> = ({ lang }) => {
 
   const fetchInitialData = async () => {
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
       const [inspRes, invRes] = await Promise.all([
-        supabase.from('inspections').select('*').order('created_at', { ascending: false }),
-        supabase.from('purchases').select('*').order('created_at', { ascending: false })
+        fetch('/api/db/inspections?limit=1000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : []),
+        fetch('/api/db/purchases?limit=1000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : [])
       ]);
-      
-      if (inspRes.data) {
-        setInspections(inspRes.data.map((item: any) => ({
+
+      if (inspRes && inspRes.length) {
+        setInspections(inspRes.map((item: any) => ({
           ...item,
           carId: item.car_id,
           carName: item.car_name,
           partnerName: item.partner_name
         })));
       }
-      if (invRes.data) setInventory(invRes.data);
+      if (invRes && invRes.length) setInventory(invRes);
     } catch (err) {
       console.error('Fetch Error:', err);
     } finally {
@@ -142,11 +144,23 @@ export const Inspection: React.FC<InspectionProps> = ({ lang }) => {
       partner_name: formData.partnerName
     };
     try {
-      const { data, error } = editingRecord?.id 
-        ? await supabase.from('inspections').update(payload).eq('id', editingRecord.id).select()
-        : await supabase.from('inspections').insert([payload]).select();
-      if (error) throw error;
-      const result = data?.[0] || { id: editingRecord?.id || Math.random().toString(), ...payload };
+      let result: any = null;
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token;
+        if (editingRecord?.id) {
+          const res = await fetch(`/api/db/inspections?id=${editingRecord.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ ...payload, id: editingRecord.id }) });
+          if (!res.ok) throw new Error(await res.text());
+          result = await res.json();
+        } else {
+          const res = await fetch('/api/db/inspections', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(payload) });
+          if (!res.ok) throw new Error(await res.text());
+          result = await res.json();
+        }
+      } catch (e) {
+        throw e;
+      }
+      const normalizedResult = result || { id: editingRecord?.id || Math.random().toString(), ...payload };
       const normalized = { ...result, carId: result.car_id, carName: result.car_name, partnerName: result.partner_name };
       setInspections(prev => {
         if (editingRecord?.id) return prev.map(i => i.id === editingRecord.id ? normalized : i);

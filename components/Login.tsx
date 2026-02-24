@@ -26,6 +26,8 @@ export const Login: React.FC<LoginProps> = ({ onLogin, lang, showroomLogo, showr
     setError(null);
 
     try {
+      // Resolve identifier locally first (may be numeric username or phone)
+      let resolvedIdentifier = identifier;
       // First attempt: resolve identifier against Neon (workers/profiles)
       const lookup = await fetch('/api/auth/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ identifier }) });
       if (lookup.ok) {
@@ -43,21 +45,30 @@ export const Login: React.FC<LoginProps> = ({ onLogin, lang, showroomLogo, showr
         }
         if (json.type === 'profile') {
           // fall through to Supabase auth below using profile email
-          identifier = json.data.email || identifier;
+          resolvedIdentifier = json.data.email || resolvedIdentifier;
+          setIdentifier(resolvedIdentifier);
         }
       }
 
       // Default: use Supabase Auth with email/password
-      let loginEmail = identifier;
-      if (!identifier.includes('@')) throw new Error('Identifiants invalides.');
+      let loginEmail = resolvedIdentifier;
+      if (!loginEmail.includes('@')) throw new Error('Identifiants invalides.');
       const { data, error: authError } = await supabase.auth.signInWithPassword({ email: loginEmail, password: password });
       if (authError) throw new Error('Identifiants invalides.');
       if (data.user) {
-        const { data: profileData } = await supabase.from('profiles').select('role, username').eq('id', data.user.id).maybeSingle();
-        const role = (profileData?.role as Role) || 'admin';
-        localStorage.setItem('autolux_role', role);
-        localStorage.setItem('autolux_user_name', profileData?.username || identifier);
-        onLogin(role);
+          let profileDataLocal: any = null;
+          try {
+            const { data: { session } } = await supabase.auth.getSession();
+            const token = session?.access_token;
+            const res = await fetch(`/api/db/profiles?id=${data.user.id}`, { headers: { Authorization: `Bearer ${token}` } });
+            if (res.ok) profileDataLocal = await res.json();
+          } catch (e) {
+            console.error('profile lookup failed', e);
+          }
+          const role = (profileDataLocal?.role as Role) || 'admin';
+          localStorage.setItem('autolux_role', role);
+          localStorage.setItem('autolux_user_name', profileDataLocal?.username || identifier);
+          onLogin(role);
       }
     } catch (err: any) {
       setError(err.message || "Erreur de connexion.");

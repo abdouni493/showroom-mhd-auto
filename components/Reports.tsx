@@ -16,19 +16,22 @@ export const Reports: React.FC<ReportsProps> = ({ lang }) => {
   const generateReport = async () => {
     setLoading(true);
     try {
-      // Data Fetching within range
+      // Data Fetching within range via Neon API (client-side date filter)
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
       const [salesRes, purchasesRes, expensesRes, transRes, maintRes] = await Promise.all([
-        supabase.from('sales').select('*').gte('created_at', startDate).lte('created_at', `${endDate}T23:59:59`),
-        supabase.from('purchases').select('*'),
-        supabase.from('expenses').select('*').gte('date', startDate).lte('date', endDate),
-        supabase.from('worker_transactions').select('*').gte('created_at', startDate).lte('created_at', `${endDate}T23:59:59`),
-        supabase.from('inspections').select('*').gte('created_at', startDate).lte('created_at', `${endDate}T23:59:59`) // Placeholder for maintenance costing if needed
+        fetch('/api/db/sales?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : []),
+        fetch('/api/db/purchases?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : []),
+        fetch('/api/db/expenses?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : []),
+        fetch('/api/db/worker_transactions?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : []),
+        fetch('/api/db/inspections?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : [])
       ]);
 
-      const sales = salesRes.data || [];
-      const purchases = purchasesRes.data || [];
-      const expenses = expensesRes.data || [];
-      const transactions = transRes.data || [];
+      const sales = (salesRes || []).filter((s: any) => new Date(s.created_at) >= new Date(startDate) && new Date(s.created_at) <= new Date(`${endDate}T23:59:59`));
+      const purchases = purchasesRes || [];
+      const expenses = (expensesRes || []).filter((e: any) => new Date(e.date) >= new Date(startDate) && new Date(e.date) <= new Date(endDate));
+      const transactions = (transRes || []).filter((t: any) => new Date(t.created_at) >= new Date(startDate) && new Date(t.created_at) <= new Date(`${endDate}T23:59:59`));
+      const maint = (maintRes || []).filter((m: any) => new Date(m.created_at) >= new Date(startDate) && new Date(m.created_at) <= new Date(`${endDate}T23:59:59`));
 
       // Logic: Gross Earnings from Sales
       let revenue = 0;
@@ -68,7 +71,7 @@ export const Reports: React.FC<ReportsProps> = ({ lang }) => {
         stockCount: activeStock.length,
         stockValuation,
         stockInvestment,
-        inspectionCount: (salesRes.data?.length || 0) + (maintRes.data?.length || 0)
+        inspectionCount: (sales.length || 0) + (maint.length || 0)
       });
     } catch (err) {
       console.error(err);

@@ -82,12 +82,23 @@ const App: React.FC = () => {
           return;
         }
 
-        // If no saved role, fetch from profiles
+        // If no saved role, fetch from profiles via serverless API
         if (session?.user) {
-          const { data: profile } = await supabase.from('profiles').select('role').eq('id', session.user.id).maybeSingle();
-          const userRole = (profile?.role as Role) || 'admin';
-          setRole(userRole);
-          localStorage.setItem('autolux_role', userRole);
+          try {
+            const token = session.access_token;
+            const res = await fetch(`/api/db/profiles?id=${session.user.id}`, { headers: { Authorization: `Bearer ${token}` } });
+            if (res.ok) {
+              const profile = await res.json();
+              const userRole = (profile?.role as Role) || 'admin';
+              setRole(userRole);
+              localStorage.setItem('autolux_role', userRole);
+            } else {
+              setRole('admin');
+            }
+          } catch (e) {
+            console.error('profile fetch failed', e);
+            setRole('admin');
+          }
         } else {
           setRole(null);
         }

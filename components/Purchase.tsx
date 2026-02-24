@@ -119,12 +119,10 @@ export const Purchase: React.FC<PurchaseProps> = ({ lang, initialEditRecord, onC
   const fetchPurchases = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('purchases')
-        .select('*')
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const resp = await fetch('/api/db/purchases?limit=10000', { headers: { Authorization: `Bearer ${token}` } });
+      const data = resp.ok ? await resp.json() : [];
       console.log('Raw database purchases:', data);
       
       // Normalize database fields to camelCase for component compatibility
@@ -1220,8 +1218,19 @@ const PrintInvoiceModal: React.FC<PrintInvoiceModalProps> = ({ purchase, lang, o
 
   useEffect(() => {
     const fetchShowroomConfig = async () => {
-      const { data } = await supabase.from('showroom_config').select('*').eq('id', 1).maybeSingle();
-      setShowroom(data);
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token;
+        const res = await fetch('/api/db/showroom_config?id=1', { headers: { Authorization: `Bearer ${token}` } });
+        if (res.ok) {
+          const cfg = await res.json();
+          setShowroom(cfg);
+        } else {
+          console.error('fetchShowroomConfig failed', await res.text());
+        }
+      } catch (err) {
+        console.error('fetchShowroomConfig error', err);
+      }
     };
     fetchShowroomConfig();
   }, []);

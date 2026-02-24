@@ -83,27 +83,44 @@ export const POS: React.FC<POSProps> = ({ lang, userName }) => {
 
   const fetchShowroomConfig = async () => {
     try {
-      const { data } = await supabase.from('showroom_config').select('*').single();
-      setShowroomConfig(data);
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch('/api/db/showroom_config?id=1', { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) setShowroomConfig(await res.json());
+      else console.log('Showroom config fetch failed', await res.text());
     } catch (err) {
       console.log('Showroom config not found');
     }
   };
 
+  const addExtraText = () => {
+    const newText = { id: `text-${Date.now()}`, content: 'Nouveau texte personnalisable', x: 0, y: 0, fontSize: 12, color: '#000000', isBold: false };
+    setPrintDesign(prev => ({ ...prev, extraTexts: [...prev.extraTexts, newText] }));
+    setSelectedElement({ type: 'extra', id: newText.id });
+  };
+
+  const updateExtraText = (id: string, updates: Partial<any>) => {
+    setPrintDesign(prev => ({ ...prev, extraTexts: prev.extraTexts.map((t: any) => t.id === id ? { ...t, ...updates } : t) }));
+  };
+
+  const removeExtraText = (id: string) => {
+    setPrintDesign(prev => ({ ...prev, extraTexts: prev.extraTexts.filter((t: any) => t.id !== id) }));
+    setSelectedElement({ type: 'none' });
+  };
+
   const fetchAvailableCars = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('purchases')
-        .select('*')
-        .eq('is_sold', false)
-        .order('created_at', { ascending: false });
-      
-      if (error) {
-        const { data: allData } = await supabase.from('purchases').select('*');
-        setInventory(allData || []);
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch('/api/db/purchases?is_sold=false&limit=1000', { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) {
+        const rows = await res.json();
+        setInventory(rows || []);
       } else {
-        setInventory(data || []);
+        console.error('fetchAvailableCars failed', await res.text());
+        const fallback = await fetch('/api/db/purchases?limit=1000', { headers: { Authorization: `Bearer ${token}` } });
+        if (fallback.ok) setInventory(await fallback.json());
       }
     } catch (err) {
       console.error('Inventory Fetch Error:', err);
@@ -393,32 +410,23 @@ export const POS: React.FC<POSProps> = ({ lang, userName }) => {
 
   const fetchAllSales = async () => {
     try {
-      const { data: sales, error } = await supabase
-        .from('sales')
-        .select('*')
-        .order('created_at', { ascending: false });
-      
-      if (error) throw error;
-      
-      // Fetch car details for each sale
-      const { data: purchases } = await supabase.from('purchases').select('*');
-      const purchasesMap = new Map(purchases?.map(p => [p.id, p]) || []);
-      
-      // Fetch creator info from profiles
-      const creatorIds = [...new Set(sales?.map(s => s.created_by).filter(Boolean))] as string[];
-      const { data: profiles } = await supabase
-        .from('profiles')
-        .select('id, full_name, username')
-        .in('id', creatorIds.length > 0 ? creatorIds : []);
-      
-      const profilesMap = new Map(profiles?.map(p => [p.id, p]) || []);
-      
-      const salesWithCars = sales?.map(s => ({
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const [sales, purchases, profiles] = await Promise.all([
+        fetch('/api/db/sales?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : []),
+        fetch('/api/db/purchases?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : []),
+        fetch('/api/db/profiles?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : [])
+      ]);
+
+      const purchasesMap = new Map((purchases || []).map((p: any) => [p.id, p]));
+      const profilesMap = new Map((profiles || []).map((p: any) => [p.id, p]));
+
+      const salesWithCars = (sales || []).map((s: any) => ({
         ...s,
         car: purchasesMap.get(s.car_id),
         creator_name: profilesMap.get(s.created_by)?.full_name || profilesMap.get(s.created_by)?.username || s.created_by
-      })) || [];
-      
+      }));
+
       setAllSales(salesWithCars);
       setShowSalesHistory(true);
     } catch (err) {
@@ -479,14 +487,21 @@ export const POS: React.FC<POSProps> = ({ lang, userName }) => {
       status: balance > 0 ? 'debt' : 'completed',
       created_by: getCreatedByValue()
     };
+    let insertedSale: any = null;
     try {
-      // Direct insert now that RLS is disabled
-      const { data: insertedSale, error: saleError } = await supabase.from('sales').insert([saleData]).select();
-      if (saleError) throw saleError;
-      await supabase.from('purchases').update({ is_sold: true }).eq('id', selectedCar.id);
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const saleRes = await fetch('/api/db/sales', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(saleData) });
+      if (!saleRes.ok) throw new Error(await saleRes.text());
+      insertedSale = await saleRes.json();
+
+      const updRes = await fetch(`/api/db/purchases?id=${selectedCar.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ is_sold: true, id: selectedCar.id }) });
+      if (!updRes.ok) console.error('failed to mark purchase sold', await updRes.text());
+
       if (insertedSale && insertedSale[0]) {
         setPrintingSale({ ...saleData, id: insertedSale[0].id, created_at: insertedSale[0].created_at, car: selectedCar } as any);
       }
+
       setIsDrafting(false);
       setSelectedCar(null);
       setTotalPrice(0);
@@ -500,31 +515,7 @@ export const POS: React.FC<POSProps> = ({ lang, userName }) => {
     }
   };
 
-  const addExtraText = () => {
-    const newText: CustomText = {
-      id: `text-${Date.now()}`,
-      content: 'Nouveau texte personnalisable',
-      x: 0,
-      y: 0,
-      fontSize: 12,
-      color: '#000000',
-      isBold: false
-    };
-    setPrintDesign(prev => ({ ...prev, extraTexts: [...prev.extraTexts, newText] }));
-    setSelectedElement({ type: 'extra', id: newText.id });
-  };
-
-  const updateExtraText = (id: string, updates: Partial<CustomText>) => {
-    setPrintDesign(prev => ({
-      ...prev,
-      extraTexts: prev.extraTexts.map(t => t.id === id ? { ...t, ...updates } : t)
-    }));
-  };
-
-  const removeExtraText = (id: string) => {
-    setPrintDesign(prev => ({ ...prev, extraTexts: prev.extraTexts.filter(t => t.id !== id) }));
-    setSelectedElement({ type: 'none' });
-  };
+  
 
   if (loading) return (
     <div className="flex flex-col items-center justify-center py-40">

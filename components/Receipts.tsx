@@ -43,14 +43,15 @@ export const Receipts: React.FC<ReceiptsProps> = ({ lang, showroom, userId }) =>
   const fetchReceipts = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('receipts')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-
-      setReceipts(data || []);
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch('/api/db/receipts?limit=1000', { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) {
+        const rows = await res.json();
+        setReceipts(rows || []);
+      } else {
+        console.error('fetchReceipts failed', await res.text());
+      }
     } catch (error) {
       console.error('Error fetching receipts:', error);
     } finally {
@@ -65,28 +66,15 @@ export const Receipts: React.FC<ReceiptsProps> = ({ lang, showroom, userId }) =>
     }
 
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
       if (editingId) {
-        const { error } = await supabase
-          .from('receipts')
-          .update({
-            name: formData.name,
-            receipt_date: formData.receipt_date,
-            note: formData.note || null
-          })
-          .eq('id', editingId);
-
-        if (error) throw error;
+        const res = await fetch(`/api/db/receipts?id=${editingId}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ name: formData.name, receipt_date: formData.receipt_date, note: formData.note || null, id: editingId }) });
+        if (!res.ok) throw new Error(await res.text());
         setEditingId(null);
       } else {
-        const { error } = await supabase
-          .from('receipts')
-          .insert({
-            name: formData.name,
-            receipt_date: formData.receipt_date,
-            note: formData.note || null
-          });
-
-        if (error) throw error;
+        const res = await fetch('/api/db/receipts', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ name: formData.name, receipt_date: formData.receipt_date, note: formData.note || null }) });
+        if (!res.ok) throw new Error(await res.text());
       }
 
       setFormData({ name: '', receipt_date: new Date().toISOString().split('T')[0], note: '' });
@@ -112,8 +100,10 @@ export const Receipts: React.FC<ReceiptsProps> = ({ lang, showroom, userId }) =>
     if (!window.confirm('Are you sure you want to delete this receipt?')) return;
 
     try {
-      const { error } = await supabase.from('receipts').delete().eq('id', id);
-      if (error) throw error;
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch(`/api/db/receipts?id=${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) throw new Error(await res.text());
       await fetchReceipts();
     } catch (error) {
       console.error('Error deleting receipt:', error);

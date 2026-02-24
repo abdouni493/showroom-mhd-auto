@@ -71,24 +71,38 @@ export const Billing: React.FC<BillingProps> = ({ lang }) => {
   }, []);
 
   const fetchShowroom = async () => {
-    const { data } = await supabase.from('showroom_config').select('*').eq('id', 1).maybeSingle();
-    if (data) setShowroom(data);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch('/api/db/showroom_config?id=1', { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) setShowroom(await res.json());
+    } catch (e) {
+      console.error('fetchShowroom failed', e);
+    }
   };
 
   const fetchInventory = async () => {
-    const { data } = await supabase.from('purchases').select('*');
-    if (data) setInventory(data);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch('/api/db/purchases?limit=1000', { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) setInventory(await res.json());
+    } catch (e) {
+      console.error('fetchInventory failed', e);
+    }
   };
 
   const fetchHistory = async () => {
     setLoading(true);
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
       const [salesRes, inspectionsRes] = await Promise.all([
-        supabase.from('sales').select('*').order('created_at', { ascending: false }),
-        supabase.from('inspections').select('*').order('created_at', { ascending: false })
+        fetch('/api/db/sales?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : []),
+        fetch('/api/db/inspections?limit=10000', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.ok ? r.json() : [])
       ]);
 
-      const sales = (salesRes.data || []).map(s => ({
+      const sales = (salesRes || []).map(s => ({
         ...s,
         type: 'sale',
         ref: `VNT-${s.id.slice(0, 8).toUpperCase()}`,
@@ -100,8 +114,7 @@ export const Billing: React.FC<BillingProps> = ({ lang }) => {
         car: s.car_id,
         raw: s
       }));
-
-      const inspections = (inspectionsRes.data || []).map(i => ({
+      const inspections = (inspectionsRes || []).map(i => ({
         ...i,
         type: i.type,
         ref: `INSP-${i.id.slice(0, 8).toUpperCase()}`,
@@ -152,19 +165,11 @@ export const Billing: React.FC<BillingProps> = ({ lang }) => {
     const updatedBalance = Math.max(0, (payingSale.total_price || 0) - updatedPaid);
     
     try {
-      const { data, error } = await supabase
-        .from('sales')
-        .update({
-          amount_paid: updatedPaid,
-          balance: updatedBalance,
-          status: updatedBalance === 0 ? 'completed' : 'debt'
-        })
-        .eq('id', payingSale.id)
-        .select();
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const res = await fetch(`/api/db/sales?id=${payingSale.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ amount_paid: updatedPaid, balance: updatedBalance, status: updatedBalance === 0 ? 'completed' : 'debt', id: payingSale.id }) });
+      if (!res.ok) throw new Error(await res.text());
 
-      if (error) throw error;
-
-      // Afficher le reçu de ce paiement spécifique
       setPrintingRecord({
         ...payingSale,
         payment_received: newPaymentAmount,
@@ -181,7 +186,7 @@ export const Billing: React.FC<BillingProps> = ({ lang }) => {
       setPayingSale(null);
       setNewPaymentAmount(0);
       setShowPrintPreview(true);
-      fetchHistory();
+      await fetchHistory();
     } catch (err: any) {
       alert(`Erreur de paiement : ${err.message}`);
     } finally {
@@ -213,8 +218,15 @@ export const Billing: React.FC<BillingProps> = ({ lang }) => {
   const handleDelete = async (item: any) => {
     if (confirm("Archiver définitivement cette pièce comptable ?")) {
       const table = item.type === 'sale' ? 'sales' : 'inspections';
-      const { error } = await supabase.from(table).delete().eq('id', item.id);
-      if (!error) fetchHistory();
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token;
+        const res = await fetch(`/api/db/${table}?id=${item.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+        if (!res.ok) throw new Error(await res.text());
+        await fetchHistory();
+      } catch (e) {
+        console.error('delete history item failed', e);
+      }
     }
   };
 
