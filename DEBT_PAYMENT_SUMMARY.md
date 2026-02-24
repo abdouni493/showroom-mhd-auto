@@ -285,8 +285,10 @@ try {
   if (paymentAmount > balance) throw new Error(...);
   
   // Update
-  const { error } = await supabase.from('sales').update(...);
-  if (error) throw error;
+  const token = '<ACCESS_TOKEN>';
+  const res = await fetch('/api/db/sales', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ /* update payload */ }) });
+  const result = await res.json();
+  if (!res.ok) throw new Error(result?.error || 'Update failed');
   
   // Refresh and notify
   await fetchAllSales();

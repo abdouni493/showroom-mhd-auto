@@ -14,12 +14,11 @@ When a worker with admin role was created through the Team interface and logged 
 **Change:** Fetch both `role` and `type` fields from workers table
 ```typescript
 // BEFORE:
-const { data: workerData } = await supabase.from('workers')
-  .select('id, type, fullname, username')
+const token = '<ACCESS_TOKEN>';
+const workerData = await fetch('/api/db/workers?select=id,type,fullname,username', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json());
   
 // AFTER:
-const { data: workerData } = await supabase.from('workers')
-  .select('id, role, type, fullname, username')
+const updatedWorkerData = await fetch('/api/db/workers?select=id,role,type,fullname,username', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json());
 
 // Use role if available, otherwise fall back to type
 const userRole = (workerData.role || workerData.type || 'worker').toLowerCase();

@@ -60,14 +60,16 @@ ORDER BY sum(pg_column_size(attname::regclass)) DESC;
 // ❌ Bad: Store logo in database
 const logo = await file.arrayBuffer();
 const base64 = Buffer.from(logo).toString('base64');
-await supabase.from('showroom_config').update({ logo_data: base64 }).eq('id', 1);
+const token = '<ACCESS_TOKEN>';
+await fetch('/api/db/showroom_config', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ logo_data: base64 }) });
 
 // ✅ Good: Store in Supabase Storage
 const { data, error } = await supabase.storage
   .from('logos')
   .upload('showroom-logo.png', file);
 const url = supabase.storage.from('logos').getPublicUrl('showroom-logo.png').data.publicUrl;
-await supabase.from('showroom_config').update({ logo_url: url }).eq('id', 1);
+const token = '<ACCESS_TOKEN>';
+await fetch('/api/db/showroom_config', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ logo_url: url }) });
 ```
 
 2. **Archive old sales data**
@@ -159,7 +161,8 @@ const [purchases, setPurchases] = useState([]);
 
 useEffect(() => {
   const interval = setInterval(async () => {
-    const { data } = await supabase.from('purchases').select('*');
+    const token = '<ACCESS_TOKEN>';
+    const data = await fetch('/api/db/purchases', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json());
     setPurchases(data);
   }, 30000); // Every 30 seconds
 
@@ -240,9 +243,7 @@ const updateCarPhotos = async (carId: string, newPhoto: File) => {
     .upload(`${carId}-${Date.now()}.webp`, compressed);
 
   // Update record
-  await supabase.from('purchases').update({ 
-    photos: [data.path] 
-  }).eq('id', carId);
+  await fetch('/api/db/purchases', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ id: carId, photos: [data.path] }) });
 };
 ```
 
@@ -276,7 +277,7 @@ for (let i = 0; i < 100; i++) {
 import { supabase } from '../supabase';
 
 for (let i = 0; i < 100; i++) {
-  const { data } = await supabase.from('purchases').select('*');
+  const { data } = await fetch('/api/db/purchases', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json());
 }
 ```
 
@@ -284,9 +285,9 @@ for (let i = 0; i < 100; i++) {
 // ✅ Batch queries to reduce connection overhead
 // ❌ Bad: 10 separate requests
 const [sales, purchases, expenses, ...] = await Promise.all([
-  supabase.from('sales').select('*'),
-  supabase.from('purchases').select('*'),
-  supabase.from('expenses').select('*'),
+  fetch('/api/db/sales', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+  fetch('/api/db/purchases', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+  fetch('/api/db/expenses', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
   // ... 7 more queries
 ]);
 
@@ -315,7 +316,7 @@ import { useQuery } from '@tanstack/react-query';
 
 const { data: purchases } = useQuery(
   ['purchases'],
-  () => supabase.from('purchases').select('*'),
+  () => fetch('/api/db/purchases', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
   { 
     staleTime: 5 * 60 * 1000, // Cache for 5 minutes
     cacheTime: 10 * 60 * 1000  // Keep cache for 10 minutes
@@ -332,7 +333,7 @@ const fetchData = async () => {
   if (now - lastFetch < 30000) return; // Max once per 30 seconds
   
   setLastFetch(now);
-  const { data } = await supabase.from('purchases').select('*');
+  const { data } = await fetch('/api/db/purchases', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json());
 };
 ```
 

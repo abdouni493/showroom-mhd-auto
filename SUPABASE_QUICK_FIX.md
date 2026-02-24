@@ -39,7 +39,8 @@ const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
   const reader = new FileReader();
   reader.onload = async (event) => {
     const base64 = event.target?.result as string;
-    await supabase.from('showroom_config').update({ logo: base64 }).eq('id', 1);
+    const token = '<ACCESS_TOKEN>';
+    await fetch('/api/db/showroom_config', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ logo_data: base64 }) });
   };
   reader.readAsDataURL(file);
 };
@@ -68,9 +69,8 @@ const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     .getPublicUrl('showroom-logo.webp');
   
   // Store URL in database (not the image)
-  await supabase.from('showroom_config')
-    .update({ logo_url: publicUrl })
-    .eq('id', 1);
+  const token = '<ACCESS_TOKEN>';
+  await fetch('/api/db/showroom_config', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ logo_url: publicUrl }) });
 };
 
 // Helper: Compress image to WebP (50% smaller)
@@ -126,16 +126,12 @@ WHERE photos IS NOT NULL;
 
 ```tsx
 // ❌ Bad: Fetches ALL photos for 500 cars
-const { data } = await supabase
-  .from('purchases')
-  .select('*')  // <-- THIS IS THE PROBLEM
-  .order('created_at', { ascending: false });
+const token = '<ACCESS_TOKEN>';
+const data = await fetch('/api/db/purchases?order=created_at.desc', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json());
 
 // ✅ Good: Only get first photo thumbnail
-const { data } = await supabase
-  .from('purchases')
-  .select('id, make, model, plate, totalCost, sellingPrice, is_sold, photos->>0 as thumbnail')
-  .order('created_at', { ascending: false });
+const token = '<ACCESS_TOKEN>';
+const data = await fetch('/api/db/purchases?select=id,make,model,plate,totalCost,sellingPrice,is_sold,photos->>0 as thumbnail&order=created_at.desc', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json());
 
 // ✅ Better: Paginate + selective columns
 const { data } = await supabase
@@ -160,21 +156,23 @@ const { data } = await supabase
 ```tsx
 // AIAnalysis.tsx
 // ❌ Bad: Fetches all columns
+const token = '<ACCESS_TOKEN>';
 const [salesData, purchasesData, expensesData, workersData, transactionsData] = await Promise.all([
-  supabase.from('sales').select('*'),
-  supabase.from('purchases').select('*'),
-  supabase.from('expenses').select('*'),
-  supabase.from('workers').select('*'),
-  supabase.from('worker_transactions').select('*')
+  fetch('/api/db/sales', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+  fetch('/api/db/purchases', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+  fetch('/api/db/expenses', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+  fetch('/api/db/workers', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+  fetch('/api/db/worker_transactions', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json())
 ]);
 
 // ✅ Good: Only needed columns
+const token = '<ACCESS_TOKEN>';
 const [salesData, purchasesData, expensesData, workersData, transactionsData] = await Promise.all([
-  supabase.from('sales').select('id, car_id, total_price, balance, first_name, last_name'),
-  supabase.from('purchases').select('id, make, model, plate, year, totalCost, is_sold'),
-  supabase.from('expenses').select('id, cost, expense_type, description, date'),
-  supabase.from('workers').select('id, first_name, last_name, role, email'),
-  supabase.from('worker_transactions').select('id, type, amount, description, created_at')
+  fetch('/api/db/sales?select=id,car_id,total_price,balance,first_name,last_name', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+  fetch('/api/db/purchases?select=id,make,model,plate,year,totalCost,is_sold', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+  fetch('/api/db/expenses?select=id,cost,expense_type,description,date', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+  fetch('/api/db/workers?select=id,first_name,last_name,role,email', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+  fetch('/api/db/worker_transactions?select=id,type,amount,description,created_at', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json())
 ]);
 ```
 

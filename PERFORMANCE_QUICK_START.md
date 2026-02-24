@@ -32,12 +32,9 @@ const fetchInventory = async (pageNum: number = 0) => {
   setLoading(true);
   const from = pageNum * itemsPerPage;
   const to = from + itemsPerPage - 1;
-  
-  const { data, error } = await supabase
-    .from('purchases')
-    .select('id, make, model, plate, totalCost, sellingPrice, is_sold, created_at') // ← Select only needed columns
-    .order('created_at', { ascending: false })
-    .range(from, to);
+  const token = '<ACCESS_TOKEN>';
+  const offset = from;
+  const { data } = await fetch(`/api/db/purchases?select=id,make,model,plate,totalCost,sellingPrice,is_sold,created_at&order=created_at.desc&offset=${offset}&limit=${itemsPerPage}`, { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json());
   
   if (!error && data) {
     if (pageNum === 0) {
@@ -100,13 +97,15 @@ Change from sequential to parallel:
 
 ```tsx
 // ❌ Sequential (slow)
-const sales = await supabase.from('sales').select(...);
-const purchases = await supabase.from('purchases').select(...);
+const token = '<ACCESS_TOKEN>';
+const sales = await fetch('/api/db/sales', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json());
+const purchases = await fetch('/api/db/purchases', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json());
 
 // ✅ Parallel (3x faster)
+const token = '<ACCESS_TOKEN>';
 const [sales, purchases] = await Promise.all([
-  supabase.from('sales').select(...),
-  supabase.from('purchases').select(...)
+  fetch('/api/db/sales', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+  fetch('/api/db/purchases', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json())
 ]);
 ```
 

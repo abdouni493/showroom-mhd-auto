@@ -193,10 +193,12 @@ No new tables or columns were added.
 All operations are wrapped in try-catch:
 ```typescript
 try {
-  // Update database
-  const { error } = await supabase.from('sales').update(...);
-  if (error) throw error;
-  
+  // Update database via serverless API
+  const token = '<ACCESS_TOKEN>';
+  const res = await fetch('/api/db/sales', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ /* update payload */ }) });
+  const result = await res.json();
+  if (!res.ok) throw new Error(result?.error || 'Update failed');
+
   // Refresh and notify
   await fetchAllSales();
   setPaymentModal({ sale: null, paymentAmount: 0 });

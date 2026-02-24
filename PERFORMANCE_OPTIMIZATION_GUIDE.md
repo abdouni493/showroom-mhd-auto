@@ -52,13 +52,14 @@ useEffect(() => {
 ### 5. **Use Parallel Requests**
 ```tsx
 // ❌ Sequential
-const sales = await fetch('sales');
-const purchases = await fetch('purchases');
+const sales = await fetch('/api/db/sales').then(r => r.json());
+const purchases = await fetch('/api/db/purchases').then(r => r.json());
 
 // ✅ Parallel
+const token = '<ACCESS_TOKEN>'; // e.g. (await supabase.auth.getSession()).data.session?.access_token
 const [sales, purchases] = await Promise.all([
-  supabase.from('sales').select('...'),
-  supabase.from('purchases').select('...')
+  fetch('/api/db/sales', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+  fetch('/api/db/purchases', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json())
 ]);
 ```
 
@@ -66,9 +67,10 @@ const [sales, purchases] = await Promise.all([
 ```tsx
 import { useQuery } from '@tanstack/react-query';
 
+const token = '<ACCESS_TOKEN>';
 const { data, isLoading } = useQuery(
   ['purchases'],
-  () => supabase.from('purchases').select('...'),
+  () => fetch('/api/db/purchases', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
   { staleTime: 5 * 60 * 1000 } // 5 minutes
 );
 ```
@@ -143,9 +145,12 @@ CREATE INDEX IF NOT EXISTS idx_vehicle_expenses_created_at ON vehicle_expenses(c
 ```tsx
 // ❌ Bad: Fetch everything
 const fetchDashboard = async () => {
-  const sales = await supabase.from('sales').select('*');
-  const purchases = await supabase.from('purchases').select('*');
-  const expenses = await supabase.from('expenses').select('*');
+  const token = '<ACCESS_TOKEN>';
+  const [sales, purchases, expenses] = await Promise.all([
+    fetch('/api/db/sales?select=id,total_price,balance,car_id,created_at&gte=created_at:LAST_MONTH', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+    fetch('/api/db/purchases?select=id,make,model,totalCost,sellingPrice,is_sold,created_at&eq=is_sold:false', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+    fetch('/api/db/expenses?select=id,cost,date&gte=date:LAST_MONTH', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json())
+  ]);
   // Process...
 };
 
@@ -185,8 +190,9 @@ const inventory = useMemo(() =>
 );
 
 // ✅ Use useCallback for stable function refs
-const handleDelete = useCallback((id) => {
-  supabase.from('purchases').delete().eq('id', id);
+const handleDelete = useCallback(async (id) => {
+  const token = '<ACCESS_TOKEN>';
+  await fetch('/api/db/purchases', { method: 'DELETE', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ id }) });
 }, []);
 
 // ✅ Use React.memo for child components
@@ -203,10 +209,9 @@ const [page, setPage] = useState(0);
 
 useEffect(() => {
   const loadMore = async () => {
-    const { data } = await supabase
-      .from('purchases')
-      .select('...')
-      .range(page * 50, (page + 1) * 50 - 1);
+    const offset = page * 50;
+    const token = '<ACCESS_TOKEN>';
+    const { data } = await fetch(`/api/db/purchases?offset=${offset}&limit=50`, { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json());
     setItems(prev => [...prev, ...data]);
   };
   loadMore();
